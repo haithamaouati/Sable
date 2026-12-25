@@ -1,0 +1,30 @@
+{
+  "name": "Sable",
+  "short_name": "Sable",
+  "description": "A quiet mobile browser game. Slingshot a lone Sable across an empty horizon to find a partner and begin a new generation.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#08060e",
+  "theme_color": "#08060e",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

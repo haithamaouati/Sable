@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Sable: Precision Slingshot Jumping Game</title>
+<meta name="description" content="A quiet mobile browser game. Slingshot a lone Sable across an empty horizon to find a partner and begin a new generation.">
+<meta name="keywords" content="Sable, slingshot game, arcade, mobile browser game, HTML5 game, precision jumping">
+<meta name="author" content="Haitham Aouati">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#08060e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sable">
+<link rel="canonical" href="https://YOUR-DOMAIN.example/sable/">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta property="og:title" content="Sable: Precision Slingshot Jumping Game">
+<meta property="og:description" content="A quiet mobile browser game. Slingshot a lone Sable across an empty horizon to find a partner and begin a new generation.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://YOUR-DOMAIN.example/sable/">
+<meta property="og:image" content="https://YOUR-DOMAIN.example/sable/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="Sable">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Sable: Precision Slingshot Jumping Game">
+<meta name="twitter:description" content="A quiet mobile browser game. Slingshot a lone Sable across an empty horizon to find a partner and begin a new generation.">
+<meta name="twitter:image" content="https://YOUR-DOMAIN.example/sable/og-image.png">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": ["VideoGame", "WebApplication"], "name": "Sable", "url": "https://YOUR-DOMAIN.example/sable/", "description": "A quiet mobile browser game. Slingshot a lone Sable across an empty horizon to find a partner and begin a new generation.", "image": "https://YOUR-DOMAIN.example/sable/og-image.png", "genre": ["Arcade", "Platformer", "Casual"], "gamePlatform": ["Web browser", "Mobile browser"], "playMode": "SinglePlayer", "applicationCategory": "GameApplication", "operatingSystem": "Any", "browserRequirements": "Requires JavaScript and WebGL", "creator": {"@type": "Person", "name": "Haitham Aouati", "url": "https://github.com/haithamaouati"}}</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="stage"></div>
+<header>
+  <button id="reset" class="glass icon" aria-label="Reset best score"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 107-7H7m3-3L7 5l3 3"/></svg><span hidden>Reset?</span></button>
+  <button id="home" class="glass icon" aria-label="Home and credits"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/></svg></button>
+  <button id="sky" class="glass" aria-label="Change weather">Weather: auto</button>
+  <button id="mute" class="glass icon" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9.5h4L13 5v14l-5-4.500H4z"/><path class="on" d="M16.500 9a4.500 4.500 0 010 6M19 6.500a8 8 0 010 11"/><path class="off" d="M16.500 9.500l5 5m0-5l-5 5"/></svg></button>
+</header>
+<div id="hud" hidden><output id="score">0</output><p>Best <span id="hudBest">0</span></p><p id="streak" class="glass" hidden></p></div>
+<main id="menu">
+  <span class="mini brand" aria-hidden="true"></span><h1>SABLE</h1><p>PRECISION SLINGSHOT</p>
+  <p id="shared" class="glass" hidden></p>
+  <p class="glass">BEST <b id="best">0</b></p>
+  <button id="play" class="glass cta">Tap to Play</button>
+</main>
+<section id="over" class="glass" hidden aria-label="Run over">
+  <h2>Eclipse</h2><p id="result"></p>
+  <input id="name" maxlength="20" placeholder="Your name" autocomplete="nickname" enterkeyhint="done" aria-label="Your name">
+  <button id="share" class="glass">Share score link</button>
+  <button id="again" class="glass cta">Play again</button>
+</section>
+<div id="credits" hidden><i></i><i></i><i></i><p>Developed with <button id="sable" aria-label="Sable"><span class="mini"></span></button> by <a id="author" href="https://github.com/haithamaouati" target="_blank" rel="noopener noreferrer">Haitham Aouati</a></p></div>
+<nav id="dawn" hidden aria-label="After the reunion">
+  <div id="choice"><button id="continue" class="glass">Continue</button><button id="replay" class="glass">Replay</button></div>
+  <div id="genders" hidden><button class="glass" data-g="male"><span class="mini"></span> Male</button><button class="glass" data-g="female"><span class="mini white"></span> Female</button></div>
+</nav>
+<div id="badge" class="glass" hidden>TEST x100</div>
+<div id="callout" hidden></div>
+<div id="toast" class="glass" role="status"></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
