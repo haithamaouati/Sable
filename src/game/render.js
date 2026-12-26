@@ -34,10 +34,10 @@ function predict(sim, v) {
   const path = [], half = SIZE / 2;
   for (let n = 1; n <= 300 && y < 560; n++) {
     const py = y, px = x;
-    vy += G * STEP; x += vx * STEP; y += vy * STEP;
-    for (let i = 0; i < sim.pillars.length; i++) {
+    vy += G * STEP; vx += sim.wind * STEP; x += vx * STEP; y += vy * STEP;
+    for (let i = Math.max(0, sim.cur - 3); i < sim.pillars.length; i++) {
       const p = sim.pillars[i], at = sim.xAt(p, sim.t + n * STEP), top = sim.topAt(p, sim.t + n * STEP), dx = x - at;
-      if (vy > 0 && py <= sim.topAt(p, sim.t + (n - 1) * STEP) && y >= top && Math.abs(dx) < p.w / 2 + half * 0.7) return { path, hit: i, perfect: Math.abs(dx) <= 9, dx };
+      if (vy > 0 && py <= sim.topAt(p, sim.t + (n - 1) * STEP) && y >= top && Math.abs(dx) < p.w / 2 + half * 0.7) return { path, hit: i, perfect: Math.abs(dx) <= sim.tolerance, dx };
       if (y > top + 4 && Math.abs(dx) < p.w / 2 + half) { x = at + (px < at ? -1 : 1) * (p.w / 2 + half); vx = 0; }
     }
     if (n % 5 === 0) path.push([x, y - half]);
@@ -48,13 +48,17 @@ function predict(sim, v) {
 const OBSIDIAN = 0x0d0c13, LIGHT = 0xffffff;
 const WEATHER = ['blossom', 'clear', 'leaves', 'snow'];
 // Each particle has a depth z: nearer ones are larger, faster and follow the camera more.
-function drawWeather(g, kind, w, h, t, tint, camX, caps, mark) {
+function drawWeather(g, kind, w, h, t, tint, camX, caps, mark, fade) {
   g.clear();
+  g.alpha = fade;
   const gust = Math.sin(t * 0.45) + Math.sin(t * 1.13) * 0.4;
   const count = { snow: 70, rain: 90, leaves: 14, wind: 7 }[kind] ?? 0;
   if (kind === 'rain') for (let i = 0; i < 4; i++) {
-    const x = mod(i * w * 0.41 + t * (5 + i) - camX * 0.1, w + 220) - 160, y = h * (0.15 + (i % 2) * 0.07);
-    g.roundRect(x, y, 130, 26, 3).roundRect(x + 24, y - 18, 62, 20, 3).roundRect(x + 72, y + 20, 80, 16, 3).fill({ color: 0x252b38, alpha: 0.26 });
+    // Clouds arrive and leave one after another, drifting in while they grow.
+    const c = Math.min(1, Math.max(0, fade * 1.6 - i * 0.2)), ease = c * c * (3 - 2 * c), z = 0.8 + ease * 0.2;
+    const x = mod(i * w * 0.41 + t * (5 + i) - camX * 0.1, w + 220) - 160 + (1 - ease) * (i % 2 ? 70 : -70);
+    const y = h * (0.15 + (i % 2) * 0.07) - (1 - ease) * 34;
+    g.roundRect(x, y, 130 * z, 26 * z, 3).roundRect(x + 24 * z, y - 18 * z, 62 * z, 20 * z, 3).roundRect(x + 72 * z, y + 20 * z, 80 * z, 16 * z, 3).fill({ color: 0x252b38, alpha: 0.26 * ease });
   }
   if (kind === 'blossom') for (let i = 0; i < 22; i++) {
     const x = mod(i * 97 + t * (18 + i % 9) - camX * 0.2, w + 40) - 20, y = mod(i * 151 + t * (14 + i % 7) + Math.sin(t + i) * 18, h);
@@ -104,6 +108,7 @@ export async function createRenderer(host, still) {
     const w = Math.round(window.visualViewport?.width ?? innerWidth), h = Math.round(window.visualViewport?.height ?? innerHeight);
     host.style.width = `${w}px`; host.style.height = `${h}px`;
     app.renderer.resize(w, h, dpr());
+    document.documentElement.style.setProperty('--vvh', `${h}px`);
   };
   addEventListener('resize', fit);
   addEventListener('orientationchange', () => setTimeout(fit, 300));
@@ -142,15 +147,17 @@ export async function createRenderer(host, still) {
   const ringGlow = sprite(fx, glowTex), trail = pool(fx, 14), dots = pool(fx, 30);
   const aura = sprite(cube, glowTex), body = new Graphics(), eyes = new Graphics();
   cube.addChild(body, eyes);
-  const floor = sprite(front, riseTex, 0), drift = pool(front, 3), weather = new Graphics();
-  front.addChild(weather);
+  const floor = sprite(front, riseTex, 0), drift = pool(front, 3), layers = {};
+  for (const kind of ['rain', 'snow', 'leaves', 'wind', 'blossom', 'clear']) front.addChild(layers[kind] = new Graphics());
+  const fades = {};
   const contact = sprite(fx, glowTex);
 
   const pal = PALETTES[0].map(c => [...c]);
   const cam = { x: 90, y: 0, s: 0.8, shake: 0 }, pulse = { a: 0, x: 0, y: 0, size: 1 };
   const columnMap = new Map(), history = [];
   let css = '', run = null, lastTime = 0, hopPhase = 0, idleSince = 0;
-  const year = { v: 0 };
+  let seasonGoal = 0, weights = [1, 0, 0, 0], climate = { season: 0, kind: 'off' }, restSince = 0;
+  const nuzzle = { v: 0 };
   let snores = [];
 
   const dusk = { v: 0 }, sleep = { v: 0 }, grip = new Graphics();
@@ -166,6 +173,11 @@ export async function createRenderer(host, still) {
     node.addChild(soft, core);
     return node;
   }
+  const heaven = new Graphics(), beacon = sprite(back, glowTex), windShift = { v: 0 };
+  back.addChild(heaven);
+  let legacyStars = 0, legacyBest = 0;
+  const shot = { v: 0, zoom: 0, pan: 0 }, fall = { v: 0 };
+  let seasonLock = null, falling = false, guide = false, impact = -10, windDrift = 0;
   function column(p) {
     const node = new Container(), shaft = new Sprite(pillarTex), cap = new Graphics(), mark = footprint();
     shaft.position.set(-p.w / 2, 5); shaft.width = p.w; shaft.height = 560;
@@ -193,6 +205,11 @@ export async function createRenderer(host, still) {
     g.clear().roundRect(-size / 2, -size, size, size, size * 0.28).fill(white ? 0xffffff : OBSIDIAN).stroke({ color: white ? 0x8d8296 : 0xf3efe2, width: 1, alpha: 0.6 });
     for (const x of [-0.18, 0.18]) g.ellipse(x * size + lx, -size * 0.6 + ly, size * 0.085, size * 0.11).fill(white ? OBSIDIAN : 0xf3efe2);
   }
+  // One heart, black on the left and white on the right.
+  function twinHeart(g, x, y, r, a) {
+    for (const [side, color] of [[-1, OBSIDIAN], [1, 0xffffff]]) g.moveTo(x, y + r).bezierCurveTo(x + side * r * 2, y - r * 0.2, x + side * r * 0.8, y - r * 1.6, x, y - r * 0.5).lineTo(x, y + r).fill({ color, alpha: a });
+  }
+  const HALOS = [[214, 240, 224], [255, 196, 112], [206, 134, 82], [188, 212, 246]];
   function heart(g, x, y, r, color, a) {
     g.moveTo(x, y + r).bezierCurveTo(x - r * 2, y - r * 0.2, x - r * 0.8, y - r * 1.6, x, y - r * 0.5)
       .bezierCurveTo(x + r * 0.8, y - r * 1.6, x + r * 2, y - r * 0.2, x, y + r).fill({ color, alpha: a });
@@ -204,8 +221,21 @@ export async function createRenderer(host, still) {
 
   return {
     canvas: app.canvas,
-    setSeason(v) { gsap.to(year, { v, duration: still ? 0 : 1.8, overwrite: true }); },
+    setSeason(v) { seasonGoal = v; },
+    force(season) { seasonLock = season; },
+    // A short camera move: zoom in a little and slide the focus sideways.
+    cine(seconds, zoom = 0, pan = 0) {
+      if (still) return;
+      Object.assign(shot, { zoom, pan });
+      gsap.fromTo(shot, { v: 0 }, { v: 1, duration: seconds / 2, yoyo: true, repeat: 1, ease: 'sine.inOut' });
+    },
+    drop() { if (still) return; falling = true; gsap.fromTo(fall, { v: 1 }, { v: 0, duration: 1.5, ease: 'power2.in' }); },
+    skipDrop() { gsap.killTweensOf(fall); fall.v = 0; falling = false; },
+    hint(on) { guide = on; },
+    climate: () => climate,
     snore() { snores.push(lastTime, lastTime + 0.3, lastTime + 0.6); },
+    legacy(stars, best) { legacyStars = stars; legacyBest = best; },
+    breath() { if (!still) gsap.fromTo(windShift, { v: 0 }, { v: 1, duration: 3.5, ease: 'sine.inOut' }); },
     eclipse(on) { gsap.to(dusk, { v: on ? 1 : 0, duration: still ? 0 : 1.6, overwrite: true }); },
     surge(value) { power = value; },
     emote(kind, side = 1) {
@@ -236,10 +266,11 @@ export async function createRenderer(host, still) {
     kin(isFemale) {
       female = isFemale;
     },
-    hatch(isFemale) { cubFemale = isFemale; gsap.fromTo(cub, { v: 0.01 }, { v: 1, duration: still ? 0 : 3.2, ease: 'power1.inOut' }); },
-    depart() { gsap.to(fly, { v: 1, duration: still ? 0 : 2.2, ease: 'power2.in' }); },
+    hatch(isFemale) { cubFemale = isFemale; gsap.fromTo(cub, { v: 0.01 }, { v: 1, duration: still ? 0 : 4, ease: 'power1.inOut' });
+      gsap.fromTo(nuzzle, { v: 0 }, { v: 1, duration: still ? 0 : 2.4, delay: still ? 0 : 4, ease: 'none' }); },
+    depart() { gsap.to(fly, { v: 1, duration: still ? 0 : 4, ease: 'sine.in' }); },
     reunion(on) {
-      if (!on) { gsap.killTweensOf([cub, fly]); cub.v = fly.v = 0; } gsap.to(dawn, { v: on ? 1 : 0, duration: still ? 0 : on ? 3 : 0.8, overwrite: true }); },
+      if (!on) { gsap.killTweensOf([cub, fly, nuzzle]); cub.v = fly.v = nuzzle.v = 0; } gsap.to(dawn, { v: on ? 1 : 0, duration: still ? 0 : on ? 3 : 0.8, overwrite: true }); },
     rest(on) { gsap.to(sleep, { v: on ? 1 : 0, duration: still ? 0 : on ? 0.9 : 0.25, overwrite: true }); },
     reticle(d) {
       grip.clear();
@@ -281,11 +312,12 @@ export async function createRenderer(host, still) {
       const d = dawn.v;
       const dt = Math.min(0.05, Math.max(0, time - lastTime));
       lastTime = time;
-      // Each season holds, then blends into the next over its last 40%.
-      const step = Math.floor(year.v), f = Math.min(1, Math.max(0, (year.v - step - 0.6) / 0.4)), blend = f * f * (3 - 2 * f);
-      pal.forEach((c, k) => { const next = mix(PALETTES[step % 4][k], PALETTES[(step + 1) % 4][k], blend); c[0] = next[0]; c[1] = next[1]; c[2] = next[2]; });
-      const season = (step + Math.round(blend)) % 4;
-      // Spring brings passing showers between the blossoms.
+      // Weights ease toward the target, so restarts cross-fade too instead of cycling or snapping.
+      const goalV = seasonLock ?? seasonGoal, step = Math.floor(goalV), f = Math.min(1, Math.max(0, (goalV - step - 0.4) / 0.6)), blend = f * f * (3 - 2 * f);
+      const ease2 = still ? 1 : 1 - Math.exp(-dt / 1.8);
+      weights = weights.map((v, i) => v + ((i === step % 4 ? 1 - blend : i === (step + 1) % 4 ? blend : 0) - v) * ease2);
+      pal.forEach((c, k) => { for (let j = 0; j < 3; j++) c[j] = weights.reduce((sum, v, i) => sum + v * PALETTES[i][k][j], 0); });
+      const season = weights.indexOf(Math.max(...weights));
       const auto = season === 0 && mod(time, 30) > 18 ? 'rain' : WEATHER[season];
       const kind = still || d > 0.3 ? 'off' : mode === 'auto' ? auto : mode;
       clock = time;
@@ -299,7 +331,7 @@ export async function createRenderer(host, still) {
       }
 
       const r = Math.min(w, h) * 0.2;
-      place(halo, w * 0.74, h * 0.3, r * 3.4, r * 3.4, glow, 0.45 * (1 - e));
+      place(halo, w * 0.74, h * 0.3, r * 3.4, r * 3.4, hex([0, 1, 2].map(j => weights.reduce((sum, v, i) => sum + v * HALOS[i][j], 0))), 0.5 * (1 - e));
       place(sun, w * 0.74, h * 0.3, r, r, cap, 0.75 + e * 0.2);
       place(shade, w * 0.74 + r * (1.1 - 0.9 * e), h * 0.3 - r * 0.12 * e, r, r, sky, Math.min(1, e * 1.5));
       skyline.forEach((s, i) => {
@@ -311,10 +343,38 @@ export async function createRenderer(host, still) {
       place(floor, 0, h * (w > h ? 0.82 : 0.73), w, h * (w > h ? 0.18 : 0.27), low, 1);
       drift.forEach((s, i) => place(s, mod(i * w * 0.6 - t * (5 + i * 2) - cam.x * 0.2, w * 1.6) - w * 0.3, h * 0.93, w * 1.2, h * 0.19, low, 0.55));
 
-      world.scale.set(cam.s);
-      world.position.set(w / 2 - cam.x * cam.s + Math.sin(time * 70) * cam.shake, h * (w > h ? 0.7 : 0.66) - cam.y * cam.s);
-      const caps = sim.pillars.slice(Math.max(0, sim.cur - 1)).map(p => ({ x: world.position.x + p.x * cam.s, y: world.position.y + p.top * cam.s, w: p.w * cam.s }));
-      drawWeather(weather, kind, w, h, time, cap, cam.x * cam.s, caps, female ? 0xffffff : OBSIDIAN);
+      // Sky memory: one star per reunion, joined into the family's constellation.
+      heaven.clear();
+      let prior = null;
+      for (let i = 0; i < Math.min(legacyStars, 24); i++) {
+        const x = w * (0.08 + mod(i * 0.618 + 0.13, 0.84)), y = h * (0.09 + mod(i * 0.377, 0.24));
+        if (prior) heaven.moveTo(...prior).lineTo(x, y).stroke({ color: 0xffffff, width: 0.6, alpha: 0.2 });
+        heaven.circle(x, y, 6).fill({ color: 0xffffff, alpha: 0.1 }).circle(x, y, 1.6).fill({ color: 0xffffff, alpha: 0.65 + Math.sin(t * 1.5 + i) * 0.2 });
+        prior = [x, y];
+      }
+      if (legacyBest > 0) {
+        // A faint echo of the previous best waits on a distant pillar, higher for a higher score.
+        const x = mod(w * 0.16 - cam.x * 0.04, w + 80) - 40, y = h * (0.6 - 0.16 * Math.min(1, legacyBest / 1000));
+        heaven.rect(x - 13, y, 26, h * 0.72 - y).fill({ color: ink, alpha: 0.13 * (1 - e) }).roundRect(x - 7, y - 14, 14, 14, 4).fill({ color: ink, alpha: 0.3 })
+          .circle(x - 3, y - 8, 1.2).circle(x + 3, y - 8, 1.2).fill({ color: cap, alpha: 0.4 });
+      }
+      // The partner's distant pulse draws nearer with each act.
+      beacon.visible = sim.act > 0 && !sim.sanctuary && e < 0.5;
+      if (beacon.visible) {
+        const beat2 = still ? 0.5 : 0.5 + Math.sin(time * (1 + sim.act * 0.5)) * 0.5, size = 50 + sim.act * 26 + beat2 * 24;
+        place(beacon, w * (1 - sim.act * 0.045), h * 0.5, size, size, female ? OBSIDIAN : 0xffffff, 0.18 + sim.act * 0.1 + beat2 * 0.15);
+      }
+      const zoomed = cam.s * (1 + shot.zoom * shot.v);
+      world.scale.set(zoomed);
+      world.position.set(w / 2 - (cam.x + shot.pan * shot.v) * zoomed + Math.sin(time * 70) * cam.shake, h * (w > h ? 0.7 : 0.66) - cam.y * zoomed);
+      const caps = sim.pillars.slice(Math.max(0, sim.cur - 1)).map(p => ({ x: world.position.x + p.x * world.scale.x, y: world.position.y + p.top * world.scale.x, w: p.w * world.scale.x }));
+      climate = { season, kind };
+      for (const [name, g] of Object.entries(layers)) {
+        const goal = name === kind ? (sim.act === 3 ? 0.45 : 1) : 0, now = fades[name] ?? 0;
+        fades[name] = still ? goal : now + Math.max(-dt / 2.5, Math.min(dt / 2.5, goal - now));
+        if (fades[name] > 0) drawWeather(g, name, w, h, time, cap, cam.x * cam.s - Math.sin(windShift.v * Math.PI) * 140 - (windDrift += sim.wind * dt), caps, female ? 0xffffff : OBSIDIAN, fades[name]);
+        else g.clear();
+      }
 
       if (sim !== run) {
         run = sim;
@@ -357,6 +417,14 @@ export async function createRenderer(host, still) {
       if (ringGlow.visible) place(ringGlow, pulse.x, pulse.y + 4, (40 + (1 - pulse.a) * 90) * pulse.size, 12 + (1 - pulse.a) * 14, mood, pulse.a * 0.7);
       beam.visible = Boolean(lit) && aim.perfect;
       line.clear();
+      if (sim.act === 3 && !sim.sanctuary) {
+        // Threshold: reflecting cap edges and quiet motes pointing the way on.
+        for (const p of sim.pillars.slice(sim.cur + 1, sim.cur + 4)) for (const side of [-1, 1]) line.circle(p.x + side * (p.w / 2 + 3), p.top + 3, 2.6).fill({ color: mood, alpha: 0.8 });
+        for (let i = 0; i < 5; i++) {
+          const life = mod((still ? 0 : time * 0.3) + i / 5, 1), x = sim.x + 30 + life * 130, y = sim.y - 60 + Math.sin(i + life * 3) * 8;
+          line.moveTo(x - 4, y - 4).lineTo(x + 2, y).lineTo(x - 4, y + 4).stroke({ color: mood, width: 1.5, alpha: Math.sin(life * Math.PI) * 0.6 });
+        }
+      }
       if (beam.visible) { beam.anchor.set(0.5); beam.texture = glowTex; place(beam, target.x, target.top - 60, 40, 170, cap, 0.22); }
 
       dots.forEach(s => { s.visible = false; });
@@ -389,7 +457,7 @@ export async function createRenderer(host, still) {
       const pull = drag ? Math.min(Math.hypot(drag.dx, drag.dy) / 150, 1) : 0;
       const stretch = sim.state === 'air' && !still ? Math.min(Math.abs(sim.vy) / 5000, 0.18) : 0;
       let tall = SIZE * (1 + stretch) - pull * 7 + (sim.state === 'idle' && !still ? Math.sin(time * 2.4) * 0.7 : 0);
-      const wide = SIZE * (1 - stretch * 0.6) + pull * 4;
+      let wide = SIZE * (1 - stretch * 0.6) + pull * 4;
       if (drag) for (let i = 1; i <= 3; i++) {
         line.roundRect(sim.x + drag.dx * i * 0.14 - wide / 2, sim.y + drag.dy * i * 0.14 - tall, wide, tall, 8).fill({ color: mood, alpha: pull * (0.3 - i * 0.07) });
       }
@@ -404,6 +472,57 @@ export async function createRenderer(host, still) {
       const meet = stand === sim.home ? 0 : Math.min(1, d * 1.4), bx = sim.x + (stand.x - 52 - sim.x) * meet;
       cube.position.set(bx + tremble * 1.6, sim.y - bounce - (sim.sanctuary && sim.x > sim.sanctuary.x - 10 ? Math.sin(meet * Math.PI) * 48 : 0) - Math.abs(Math.sin(face.lift / 12 * Math.PI)) * face.lift);
       cube.rotation = face.tilt + (afraid ? -teeter * 0.14 : hyped ? 0.14 : 0) + tremble * 0.05 + meet * 0.08 + (sim.state === 'air' && !still ? sim.vx / 5000 : 0);
+      // Sky entry: visual only, so aiming can interrupt it at any moment.
+      cube.position.y -= fall.v * h * 0.8 / world.scale.x;
+      if (falling && fall.v <= 0.02) {
+        falling = false;
+        burst = { x: sim.x, y: sim.y, a: 0.5, start: time };
+        impact = time;
+        cube.scale.set(1.45, 0.58); gsap.to(cube.scale, { x: 1, y: 1, duration: 0.5, ease: 'elastic.out(1,0.45)' });
+      }
+      if (falling) for (let i = -2; i <= 2; i++) {
+        // High-altitude wind streaking past on the way down.
+        const top = cube.position.y - 40 - Math.abs(i) * 14;
+        line.moveTo(sim.x + i * 9, top).lineTo(sim.x + i * 9, top - 70 * fall.v - 20).stroke({ color: female ? OBSIDIAN : 0xffffff, width: 1.6, alpha: 0.55 * fall.v, cap: 'round' });
+      }
+      const dust = (time - impact) / 0.8;
+      if (dust >= 0 && dust < 1) for (let i = 0; i < 14; i++) {
+        const side = i % 2 ? 1 : -1, reach = (12 + (i % 7) * 9) * Math.sqrt(dust);
+        line.circle(sim.x + side * reach, sim.y - Math.sin(dust * Math.PI) * (3 + i % 5 * 4), 5 * (1 - dust) + 1).fill({ color: female ? OBSIDIAN : LIGHT, alpha: 0.8 * (1 - dust) });
+      }
+      // Crosswind tell: chevrons above Sable drift the way the arc will bend.
+      if (sim.wind && sim.state === 'idle') for (let i = 0; i < 3; i++) {
+        const side = Math.sign(sim.wind), life = mod(time * 0.9 + i / 3, 1), x = sim.x + side * (life * 56 - 28), y = sim.y - 62;
+        line.moveTo(x - side * 5, y - 5).lineTo(x, y).lineTo(x - side * 5, y + 5).stroke({ color: cap, width: 1.5, alpha: Math.sin(life * Math.PI) * Math.min(1, Math.abs(sim.wind) / 50) });
+      }
+      if (guide && !drag && !falling && sim.state === 'idle') {
+        const run = mod(time * 0.6, 1), cy = sim.y - SIZE / 2;
+        line.moveTo(sim.x - 14, cy + 8).lineTo(sim.x - 14 - 34 * run, cy + 8 + 28 * run).stroke({ color: cap, width: 2, alpha: 1 - run });
+        for (let i = 1; i < 9; i++) line.circle(sim.x + i * 18, cy - i * 22 + i * i * 2.2, 2).fill({ color: cap, alpha: 0.5 - i * 0.04 });
+      }
+      // Seasonal resting moods, purely kinetic.
+      if (sim.state !== 'idle' || drag || sleep.v > 0.1 || d > 0 || still) restSince = time;
+      const rest = Math.min(1, Math.max(0, time - restSince - 1.2)), beatAt = (time - restSince) % 4;
+      let lid = 1, happy = false;
+      if (rest > 0 && season === 0) {
+        const hop = beatAt < 0.5 ? Math.sin(beatAt * Math.PI * 2) : 0;
+        cube.position.y -= Math.abs(hop) * 7 * rest; cube.rotation += Math.sin(time * 2) * 0.08 * rest; happy = beatAt < 1;
+      } else if (rest > 0 && season === 1) {
+        const breath = Math.sin(time * 2) * 0.07 * rest;
+        tall *= 1 - breath; wide *= 1 + breath * 0.7; lid = 1 - 0.3 * rest;
+        for (let i = 0; i < 2; i++) {
+          const life = mod(time * 0.45 + i * 0.5, 1);
+          line.ellipse(sim.x + (i ? 1 : -1) * (17 + life * life * 9), sim.y - 24 + life * 22, 1.6, 2.6).fill({ color: 0xbfe4ff, alpha: (1 - life) * rest });
+        }
+      } else if (rest > 0 && season === 2) {
+        cube.rotation += (Math.sin(time * 0.5) * 0.1 + 0.06) * rest; tall *= 1 - 0.08 * rest;
+        lid = (time % 5 < 0.7 ? 0.15 : 0.85);
+      } else if (rest > 0) {
+        const shiver = beatAt > 2.8 && beatAt < 3.6;
+        if (shiver) cube.position.x += Math.sin(time * 55) * 1.5;
+        else line.roundRect(sim.x - 11, sim.y - SIZE * 0.92 - 4, 22, Math.min(4, beatAt * 1.5), 2).fill({ color: 0xffffff, alpha: 0.85 * rest });
+        tall *= 1 - 0.07 * rest; wide *= 1 + 0.05 * rest; lid = shiver ? 0.4 : 0.9;
+      }
       // The couple waits on the sanctuary pillar; their child matures between them.
       const home = sim.sanctuary ?? (sim.cur <= 3 ? sim.home : null);
       nest.clear(); glints.clear(); young.clear(); kinfolk.clear();
@@ -416,18 +535,25 @@ export async function createRenderer(host, still) {
           hopPhase += dt * (3 + near * 4);
           const hop = still ? 0 : Math.max(0, Math.abs(Math.sin(hopPhase)) * (2 + near * 10) * (1 - meet));
           // Departure takes the partner's own polarity: ink for him, white for her.
-          const partnerDark = female, color = partnerDark ? OBSIDIAN : 0xffffff;
+          const partnerDark = female, cool = Math.min(1, fly.v);
+          const color = hex(mix(partnerDark ? [13, 12, 19] : [255, 255, 255], partnerDark ? [52, 62, 92] : [150, 172, 214], cool));
           const at = k => [home.x + 6 + k * k * 1100, t - Math.sin(Math.min(1, k * 1.4) * Math.PI / 2) * 230];
           const [px, py] = fly.v > 0 ? at(fly.v) : [home.x + 70 - 64 * meet, t - hop];
           light.position.set(px, py);
           light.rotation = fly.v > 0 ? 0.25 : -meet * 0.08;
           paint(lightBody, !partnerDark, SIZE);
           place(lightGlow, 0, -SIZE / 2, 90, 90, color, 0.7);
+          if (fly.v > 0) {
+            glints.moveTo(...at(0));
+            for (let k = 1; k <= 20; k++) glints.lineTo(...at(fly.v * k / 20));
+            glints.stroke({ color, width: 9 * (1 - cool * 0.7), alpha: 0.45 * (1 - cool * 0.65), cap: 'round' });
+            light.alpha = 1 - cool * cool;
+          } else light.alpha = 1;
           if (fly.v > 0) vapor.forEach((s, i) => {
             const k = fly.v - i * 0.035;
             if (k < 0) return;
             const [x, y] = at(k), size = 46 - i * 3;
-            place(s, x, y - SIZE / 2 + Math.sin(time * 6 + i) * i, size, size, color, 0.75 * (1 - i / 11));
+            place(s, x, y - SIZE / 2 + Math.sin(time * 6 + i) * i, size, size, color, 0.75 * (1 - i / 11) * (1 - cool * 0.6));
           });
         } else {
           // Both parents turn their eyes and lean after the child, with a few small hops.
@@ -446,16 +572,28 @@ export async function createRenderer(host, still) {
           place(lightGlow, 0, -SIZE / 2, 70, 70, sim.elder ? OBSIDIAN : 0xffffff, 0.45);
         }
         // Hearts rise, then gather into the newborn once a continuation is chosen.
-        const bx = home.x - 23, gather = Math.min(1, cub.v / 0.45);
+        const bx = home.x - 23, gather = Math.min(1, cub.v / 0.35);
         if (sim.sanctuary && d > 0.5 && fly.v === 0 && gather < 1) for (let i = 0; i < 10; i++) {
           const life = mod(time * 0.28 + i / 10, 1), hx = bx + Math.sin(i * 2.3 + life * 5) * 20, hy = t - 38 - life * 110;
           heart(glints, hx + (bx - hx) * gather, hy + (t - 14 - hy) * gather, (4 + i % 3) * (1 - gather * 0.6), i % 2 ? OBSIDIAN : 0xffffff, Math.max(gather, Math.sin(life * Math.PI)) * (d - 0.5) * 2);
         }
-        if (cub.v > 0.45) {
-          const age = (cub.v - 0.45) / 0.55;
+        // The pairs become one split heart, which dissolves into the newborn.
+        const fuse = (cub.v - 0.3) / 0.38;
+        if (fuse > 0 && fuse < 1) {
+          const solid = Math.min(1, fuse * 4) * Math.min(1, (1 - fuse) * 2.2);
+          glints.circle(bx, t - 24, 16 + fuse * 26).fill({ color: 0xffffff, alpha: 0.18 * solid });
+          twinHeart(glints, bx, t - 24 + fuse * 8, 13 + Math.sin(fuse * Math.PI * 3) * 1.5, solid);
+        }
+        if (cub.v > 0.55) {
+          const age = (cub.v - 0.55) / 0.45;
           glints.circle(bx, t - 14, 12 + age * 46).fill({ color: cubFemale ? 0xffffff : OBSIDIAN, alpha: 0.35 * (1 - age) });
-          paint(young, cubFemale, SIZE * (0.25 + age * 0.75));
-          young.position.set(bx, t - Math.abs(Math.sin(age * 9)) * 5 * (1 - age));
+          // The newborn greets the left parent, then the right, and each answers.
+          const n = nuzzle.v, turn = Math.sin(n * Math.PI * 2), toLeft = Math.max(0, turn), toRight = Math.max(0, -turn);
+          paint(young, cubFemale, SIZE * (0.25 + age * 0.75), -turn * 4);
+          young.position.set(bx - turn * 6, t - Math.abs(Math.sin(age * 9)) * 5 * (1 - age) - Math.abs(Math.sin(n * Math.PI * 4)) * 8);
+          young.rotation = -turn * 0.22;
+          cube.rotation += toLeft * 0.2; cube.position.y -= toLeft * 6;
+          light.rotation -= toRight * 0.2; light.position.y -= toRight * 6;
         }
       }
 
@@ -498,11 +636,11 @@ export async function createRenderer(host, still) {
       }
       const wake = 1 - sleep.v;
       const aperture = (1 + face.wide * 0.55 + (sim.state === 'air' ? 0.25 : 0) + (afraid ? (female ? 0.8 : 0.5) : 0) - pull * 0.55) * (1 - face.flutter * Math.abs(Math.sin(time * 16)) * 0.8) * (time % 4.1 < 0.12 ? 0.2 : 1);
-      const open = 3.1 * aperture * wake + 0.6 * sleep.v;
+      const open = 3.1 * aperture * lid * wake + 0.6 * sleep.v;
       const gaze = (look + meet * 3) * wake, ey = -tall * 0.6;
       eyes.clear();
       for (const x of [-5, 5]) {
-        if (face.joy > 0.4 || d > 0.8) eyes.moveTo(x + gaze - 3, ey + 1).quadraticCurveTo(x + gaze, ey - 4, x + gaze + 3, ey + 1).stroke({ color: female ? OBSIDIAN : cap, width: 1.8, cap: 'round' });
+        if (face.joy > 0.4 || d > 0.8 || happy) eyes.moveTo(x + gaze - 3, ey + 1).quadraticCurveTo(x + gaze, ey - 4, x + gaze + 3, ey + 1).stroke({ color: female ? OBSIDIAN : cap, width: 1.8, cap: 'round' });
         else eyes.roundRect(x + gaze - 2.4 - sleep.v, ey - open + sleep.v * 2, 4.8 + sleep.v * 2, open * 2, Math.min(2.4, open)).fill({ color: female ? OBSIDIAN : cap, alpha: 1 - sleep.v * 0.2 });
       }
     }
