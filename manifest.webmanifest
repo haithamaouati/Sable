@@ -26,5 +26,10 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
+  ],
+  "id": "./",
+  "lang": "en",
+  "categories": [
+    "games"
   ]
 }

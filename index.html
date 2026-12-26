@@ -39,12 +39,13 @@
 <header>
   <button id="reset" class="glass icon" aria-label="Reset best score"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 107-7H7m3-3L7 5l3 3"/></svg><span hidden>Reset?</span></button>
   <button id="home" class="glass icon" aria-label="Home and credits"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/></svg></button>
-  <button id="sky" class="glass" aria-label="Change weather">Weather: auto</button>
+  <button id="sky" class="glass icon" aria-label="Weather: auto" title="Weather: auto"><svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 000-8 6 6 0 00-11.5 1.5A3.3 3.3 0 007 18z"/></svg></button>
+  <button id="dev" class="glass icon" aria-label="Developer drawer" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="M4 7h9m4 0h3M4 17h3m4 0h9M15 4.5v5M9 14.5v5"/></svg></button>
   <button id="mute" class="glass icon" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9.5h4L13 5v14l-5-4.500H4z"/><path class="on" d="M16.500 9a4.500 4.500 0 010 6M19 6.500a8 8 0 010 11"/><path class="off" d="M16.500 9.500l5 5m0-5l-5 5"/></svg></button>
 </header>
-<div id="hud" hidden><output id="score">0</output><p>Best <span id="hudBest">0</span></p><p id="streak" class="glass" hidden></p></div>
+<div id="hud" hidden><output id="score">0</output><p>Best <span id="hudBest">0</span></p><div id="act"><span id="actName"></span><i><b id="fill"></b></i></div><p id="hudGen"></p><p id="streak" class="glass" hidden></p></div>
 <main id="menu">
-  <span class="mini brand" aria-hidden="true"></span><h1>SABLE</h1><p>PRECISION SLINGSHOT</p>
+  <h1>SABLE</h1><p>PRECISION SLINGSHOT</p><p id="gen"></p>
   <p id="shared" class="glass" hidden></p>
   <p class="glass">BEST <b id="best">0</b></p>
   <button id="play" class="glass cta">Tap to Play</button>
@@ -55,13 +56,24 @@
   <button id="share" class="glass">Share score link</button>
   <button id="again" class="glass cta">Play again</button>
 </section>
-<div id="credits" hidden><i></i><i></i><i></i><p>Developed with <button id="sable" aria-label="Sable"><span class="mini"></span></button> by <a id="author" href="https://github.com/haithamaouati" target="_blank" rel="noopener noreferrer">Haitham Aouati</a></p></div>
+<div id="credits" hidden><i></i><i></i><i></i><p>Developed with <button id="sable" aria-label="Sable"><span class="mini white"></span></button> by <a id="author" href="https://github.com/haithamaouati" target="_blank" rel="noopener noreferrer">Haitham Aouati</a></p></div>
 <nav id="dawn" hidden aria-label="After the reunion">
   <div id="choice"><button id="continue" class="glass">Continue</button><button id="replay" class="glass">Replay</button></div>
   <div id="genders" hidden><button class="glass" data-g="male"><span class="mini"></span> Male</button><button class="glass" data-g="female"><span class="mini white"></span> Female</button></div>
 </nav>
-<div id="badge" class="glass" hidden>TEST x100</div>
 <div id="callout" hidden></div>
+<div id="bars" aria-hidden="true"></div>
+<div id="banner" role="status" hidden></div>
+<p id="hint" hidden>Pull &middot; Aim &middot; Release</p>
+<aside id="drawer" class="glass" aria-label="Developer debug drawer">
+<div id="scores"><button data-score="0">0</button><button data-score="100">100</button><button data-score="250">250</button><button data-score="500">500</button><button data-score="750">750</button><button data-score="990">990</button><button data-score="1000">1000</button></div>
+<label>+100 jumps <input id="boost" type="checkbox"></label>
+<label>Moving pillars <input id="motion" type="checkbox" checked></label>
+<label>Season <select id="season"><option value="">Auto</option><option value="0">Spring</option><option value="1">Summer</option><option value="2">Autumn</option><option value="3">Winter</option></select></label>
+<label>Weather <select id="weather"><option value="auto">auto</option><option value="blossom">blossom</option><option value="clear">clear</option><option value="rain">rain</option><option value="leaves">leaves</option><option value="snow">snow</option><option value="wind">wind</option><option value="off">off</option></select></label>
+<div><button id="doFall"><svg viewBox="0 0 24 24"><path d="M16 4a8 8 0 100 16 6.5 8 0 010-16z"/></svg>Fall</button><button id="doReunion"><svg viewBox="0 0 24 24"><path d="M12 19l-7-7a4.5 4.5 0 017-5 4.5 4.5 0 017 5z"/></svg>Unite</button><button id="doReset" aria-label="Reset test legacy"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 107-7H7m3-3L7 5l3 3"/></svg>Legacy</button></div>
+<small>Unrecorded: saved Best and lineage stay untouched.</small>
+</aside>
 <div id="toast" class="glass" role="status"></div>
 <script type="module" src="src/main.js"></script>
 </body>
